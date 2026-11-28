@@ -1,6 +1,6 @@
 import { authenticate, login } from './auth.js';
 import { cleanup } from './cleanup.js';
-import { assetLinks, invitePage } from './pages.js';
+import { assetLinks, downloadApk, invitePage } from './pages.js';
 import * as posts from './posts.js';
 import * as rooms from './rooms.js';
 import * as users from './users.js';
@@ -14,6 +14,7 @@ const route = (method, pattern, handler, open = false) => ({ method, regex: new 
 const routes = [
   route('GET', '/\\.well-known/assetlinks\\.json', assetLinks, true),
   route('GET', '/i/([^/]+)', invitePage, true),
+  route('GET', '/download/(setlog-[0-9]+\\.[0-9]+\\.apk)', downloadApk, true),
   route('POST', '/auth/google', async ({ env, request }) => json(await login(env, (await readJson(request)).idToken)), true),
   route('POST', '/auth/logout', users.logout),
   route('GET', '/me', users.me),

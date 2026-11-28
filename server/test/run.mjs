@@ -261,6 +261,17 @@ try {
     assert.deepEqual(await expect(api(null, 'GET', '/.well-known/assetlinks.json'), 200), []);
   });
 
+  await test('설치 파일 내려받기는 releases/ 만', async () => {
+    writeFileSync(join(state, 'fake.apk'), 'apk');
+    run(['r2', 'object', 'put', 'setlog-videos/releases/setlog-9.9.apk', '--file', join(state, 'fake.apk'), '--local']);
+    const file = await api(null, 'GET', '/download/setlog-9.9.apk');
+    assert.equal(file.status, 200);
+    assert.equal(file.body.toString(), 'apk');
+    assert.match(file.headers.get('content-disposition'), /attachment/);
+    await expect(api(null, 'GET', '/download/setlog-0.0.apk'), 404);
+    await expect(api(null, 'GET', '/download/..%2Frooms'), 404);
+  });
+
   await test('정리 작업: 오래된 게시물만 삭제', async () => {
     const count = () => JSON.parse(run(['d1', 'execute', 'setlog-db', '--local', '--json', '--command',
       "SELECT (SELECT COUNT(*) FROM posts WHERE day='2000-01-01') AS old, (SELECT COUNT(*) FROM messages WHERE body='old') AS chat, (SELECT COUNT(*) FROM posts WHERE day!='2000-01-01') AS kept"]))[0].results[0];

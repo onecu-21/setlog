@@ -3,7 +3,7 @@
 친구 몇 명이 하루를 한 시간씩 남기는 안드로이드 브이로그 앱입니다.
 SETLOG(셋로그)의 사용 방식에서 영감을 받은 개인 프로젝트이며, 해당 서비스와 관련이 없습니다.
 
-> **0.1은 시험판입니다.** 서버는 자동 테스트를 통과했지만, 앱은 실제 기기에서 아직 검증하지 않았습니다.
+설치 파일은 [Releases](https://github.com/onecu-21/setlog/releases)에서 받을 수 있습니다. Android 10 이상이 필요하고, 원 운영자의 서버는 가입자를 7명까지만 받습니다.
 
 ## 기능
 
@@ -43,6 +43,8 @@ SETLOG(셋로그)의 사용 방식에서 영감을 받은 개인 프로젝트이
    ```
 5. `app/app/build.gradle.kts`의 `SERVER_HOST`, `GOOGLE_WEB_CLIENT_ID`와 `AndroidManifest.xml`의 초대 링크 `android:host`를 바꿉니다.
 
+설치 파일을 서버에서 배포하려면 R2의 `releases/setlog-1.0.apk`처럼 올리면 `/download/setlog-1.0.apk`에서 받을 수 있습니다.
+
 가입 인원은 `server/migrations/0002_user_limit.sql`에서 정합니다. 이미 적용한 DB는 새 마이그레이션으로 바꿔야 합니다.
 
 ## 개발
@@ -53,6 +55,9 @@ cd server && npm install && npm test
 
 # 앱 빌드 (Android SDK 37.1, JDK는 Android Studio 내장 버전)
 cd app && ./gradlew assembleDebug
+
+# 배포용 빌드 (지금은 개발용 키로 서명)
+cd app && ./gradlew assembleRelease
 ```
 
 ## 라이선스

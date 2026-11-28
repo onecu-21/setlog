@@ -1,4 +1,18 @@
-import { json } from './util.js';
+import { fail, json } from './util.js';
+
+/** 설치 파일 내려받기. releases/ 아래만 공개하고 게시물은 열지 않는다 */
+export async function downloadApk({ env, params: [name] }) {
+  const object = await env.MEDIA.get(`releases/${name}`);
+  if (!object) fail(404, 'not_found');
+  return new Response(object.body, {
+    headers: {
+      'content-type': 'application/vnd.android.package-archive',
+      'content-disposition': `attachment; filename="${name}"`,
+      'content-length': String(object.size),
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
 
 /** Android App Links 확인용. 서명 지문을 설정하기 전에는 빈 목록 */
 export function assetLinks({ env }) {
