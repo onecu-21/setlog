@@ -1,0 +1,12 @@
+node_modules/
+.wrangler/
+.dev.vars
+*.jks
+*.keystore
+google-services.json
+service-account*.json
+local.properties
+build/
+*.apk
+.gradle/
+.kotlin/

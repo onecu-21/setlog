@@ -1,0 +1,26 @@
+{
+  "name": "setlog-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "setlog-db",
+      "database_id": "da668b13-6ead-4af8-8521-e754f44fe7ef",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "setlog-videos" }],
+  "durable_objects": { "bindings": [{ "name": "CHAT", "class_name": "ChatRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChatRoom"] }],
+  // 매시 정각: 7일 지난 게시물, 30일 지난 채팅, 만료된 로그인 삭제
+  "triggers": { "crons": ["0 * * * *"] },
+  "vars": {
+    // 웹 클라이언트 ID (Android 클라이언트 ID가 아님)
+    "GOOGLE_CLIENT_ID": "108949401723-tdjpmposfl40skoffpa3bq31cc68us8j.apps.googleusercontent.com",
+    "ANDROID_PACKAGE": "com.jimjim.setlog",
+    // 서명 키의 SHA-256, 여러 개는 쉼표로 구분 (지금은 개발용 키)
+    "ANDROID_CERT_SHA256": "FB:73:C9:B3:E8:16:91:55:20:15:B5:9F:87:E9:C7:BF:C0:09:40:7A:C1:75:48:AD:E8:AD:DA:09:E8:81:47:54"
+  }
+  // 비밀값: `wrangler secret put FCM_SERVICE_ACCOUNT` (서비스 계정 JSON 전체)
+}

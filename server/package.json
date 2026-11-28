@@ -1,0 +1,17 @@
+{
+  "name": "setlog-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node test/run.mjs",
+    "db:local": "wrangler d1 migrations apply setlog-db --local",
+    "db:remote": "wrangler d1 migrations apply setlog-db --remote",
+    "deploy": "wrangler deploy"
+  },
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "devDependencies": {
+    "wrangler": "4.149.0"
+  }
+}
