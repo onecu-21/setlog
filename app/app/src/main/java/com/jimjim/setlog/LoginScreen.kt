@@ -62,14 +62,28 @@ private fun CenterColumn(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun LoginScreen(onSignedIn: () -> Unit) {
+fun LoginScreen(linkInvite: String?, onSignedIn: (String?) -> Unit) {
     val activity = LocalContext.current
     val (action, busy) = rememberAction()
     var notice by remember { mutableStateOf<String?>(null) }
+    var askInvite by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
     CenterColumn {
         Text("15:00", fontFamily = PlexMono, fontSize = 60.sp, color = MaterialTheme.colorScheme.primary)
         Text("지금 뭐 해?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("친구들과 하루를 한 시간씩 남겨요", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (linkInvite != null && !askInvite) {
+            Text("초대 링크를 확인했어요", color = MaterialTheme.colorScheme.primary)
+        } else if (askInvite) {
+            // 링크의 초대가 만료됐으면 새 값을 입력할 수 있다
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { typed = it },
+                label = { Text("초대 코드 또는 링크") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Button(
             enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
@@ -78,9 +92,11 @@ fun LoginScreen(onSignedIn: () -> Unit) {
                 action {
                     val token = googleIdToken(activity) ?: return@action
                     try {
-                        Api.login(token)
-                        onSignedIn()
+                        val entered = parseInvite(typed)
+                        Api.login(token, entered ?: linkInvite)
+                        onSignedIn(entered)
                     } catch (e: ApiException) {
+                        if (e.code == "invite_required") askInvite = true
                         // 인원 제한 안내처럼 긴 문구는 화면에 남긴다
                         notice = e.message
                     }

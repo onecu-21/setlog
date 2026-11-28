@@ -1,4 +1,5 @@
 import { deletePrefix } from './cleanup.js';
+import { findRoomByInvite, inviteToken } from './invite.js';
 import { fail, inviteCode, json, logSlot, now, readJson, text, uuidv7 } from './util.js';
 
 const nickname = (value) => text(value, 12, 'invalid_nickname');
@@ -6,7 +7,7 @@ const requirePublicId = (user) => user.public_id || fail(403, 'public_id_require
 
 export async function membership(env, roomId, userId) {
   const row = await env.DB.prepare(
-    `SELECT r.id, r.name, r.invite_code, r.owner_id, m.nickname, m.notify
+    `SELECT r.id, r.name, r.invite_code, r.invite_token, r.owner_id, m.nickname, m.notify
      FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.room_id = ? AND m.user_id = ?`,
   ).bind(roomId, userId).first();
   // 방이 있는지도 알려 주지 않는다
@@ -17,6 +18,7 @@ const roomView = (room, userId) => ({
   id: room.id,
   name: room.name,
   inviteCode: room.invite_code,
+  inviteToken: room.invite_token,
   isOwner: room.owner_id === userId,
   nickname: room.nickname,
   notify: Boolean(room.notify),
@@ -25,7 +27,7 @@ const roomView = (room, userId) => ({
 export async function listRooms({ env, user }) {
   const { day, hour } = logSlot();
   const { results } = await env.DB.prepare(
-    `SELECT r.id, r.name, r.invite_code, r.owner_id, m.nickname, m.notify,
+    `SELECT r.id, r.name, r.invite_code, r.invite_token, r.owner_id, m.nickname, m.notify,
        (SELECT COUNT(*) FROM members x WHERE x.room_id = r.id) AS member_count,
        (SELECT COUNT(*) FROM posts p WHERE p.room_id = r.id AND p.day = ? AND p.hour = ?) AS posted_now
      FROM members m JOIN rooms r ON r.id = m.room_id WHERE m.user_id = ? ORDER BY m.joined_at, m.rowid`,
@@ -44,22 +46,18 @@ export async function createRoom({ env, request, user }) {
   const nick = nickname(body.nickname);
   const id = uuidv7();
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO rooms (id, name, invite_code, owner_id, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(id, name, inviteCode(), user.id, now()),
+    env.DB.prepare('INSERT INTO rooms (id, name, invite_code, invite_token, owner_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(id, name, inviteCode(), inviteToken(), user.id, now()),
     env.DB.prepare('INSERT INTO members (room_id, user_id, nickname, joined_at) VALUES (?, ?, ?, ?)')
       .bind(id, user.id, nick, now()),
   ]);
   return json(roomView(await membership(env, id, user.id), user.id), 201);
 }
 
-const findByCode = async (env, code) => {
-  const value = typeof code === 'string' ? code.trim().toUpperCase() : '';
-  const room = await env.DB.prepare('SELECT id, name FROM rooms WHERE invite_code = ?').bind(value).first();
-  return room ?? fail(404, 'invite_not_found');
-};
+const requireInvite = async (env, value) => (await findRoomByInvite(env, value)) ?? fail(404, 'invite_not_found');
 
 export async function previewInvite({ env, params: [code] }) {
-  const room = await findByCode(env, code);
+  const room = await requireInvite(env, code);
   const row = await env.DB.prepare('SELECT COUNT(*) AS count FROM members WHERE room_id = ?').bind(room.id).first();
   return json({ name: room.name, memberCount: row.count });
 }
@@ -67,7 +65,7 @@ export async function previewInvite({ env, params: [code] }) {
 export async function joinRoom({ env, request, user }) {
   requirePublicId(user);
   const body = await readJson(request);
-  const room = await findByCode(env, body.code);
+  const room = await requireInvite(env, body.code);
   const nick = nickname(body.nickname);
   try {
     await env.DB.prepare(
@@ -112,8 +110,9 @@ export async function reissueInvite({ env, user, params: [roomId] }) {
   const room = await membership(env, roomId, user.id);
   if (room.owner_id !== user.id) fail(403, 'owner_only');
   const code = inviteCode();
-  await env.DB.prepare('UPDATE rooms SET invite_code = ? WHERE id = ?').bind(code, roomId).run();
-  return json({ inviteCode: code });
+  const token = inviteToken();
+  await env.DB.prepare('UPDATE rooms SET invite_code = ?, invite_token = ? WHERE id = ?').bind(code, token, roomId).run();
+  return json({ inviteCode: code, inviteToken: token });
 }
 
 export async function leaveRoom({ env, user, params: [roomId] }) {

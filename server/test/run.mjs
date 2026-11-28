@@ -1,9 +1,10 @@
 // 로컬 D1, R2, Durable Object로 서버 전체를 검사한다. Cloudflare 계정은 건드리지 않는다.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { findOrCreateUser, verifyIdToken } from '../src/auth.js';
 import { b64url, daysLeft, logSlot, oldestKeptDay, sha256, uuidv7 } from '../src/util.js';
@@ -99,7 +100,7 @@ for (const [i, p] of people.entries()) {
   seed.push(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${await sha256(p.token)}', '${p.id}', 9999999999);`);
 }
 // 정리 작업이 지워야 할 오래된 데이터
-seed.push(`INSERT INTO rooms VALUES ('${oldRoom}', 'old', 'OLDROOM2', '${people[2].id}', 0);`);
+seed.push(`INSERT INTO rooms (id, name, invite_code, owner_id, created_at) VALUES ('${oldRoom}', 'old', 'OLDROOM2', '${people[2].id}', 0);`);
 seed.push(`INSERT INTO posts VALUES ('${uuidv7()}', '${oldRoom}', '${people[2].id}', '2000-01-01', 5, 'image/png', 1, 'rooms/${oldRoom}/old.png', 0);`);
 seed.push(`INSERT INTO messages VALUES ('${uuidv7()}', '${oldRoom}', '${people[2].id}', 'old', 0);`);
 writeFileSync(join(state, 'seed.sql'), seed.join('\n'));
@@ -171,9 +172,16 @@ try {
     assert.ok(!JSON.stringify(members).includes(people[A].id), '내부 ID가 노출되면 안 됨');
     await expect(api(C, 'GET', `/rooms/${room.id}/members`), 404, 'room_not_found');
     await expect(api(B, 'POST', `/rooms/${room.id}/invite`), 403, 'owner_only');
-    const old = room.inviteCode;
-    await expect(api(A, 'POST', `/rooms/${room.id}/invite`), 200);
-    await expect(api(C, 'POST', '/rooms/join', { code: old, nickname: '서아' }), 404, 'invite_not_found');
+    const old = room;
+    assert.match(old.inviteToken, /^[A-Za-z0-9_-]{64}$/);
+    assert.equal((await expect(api(B, 'GET', `/invites/${old.inviteToken}`), 200)).name, '동네 친구들');
+    const fresh = await expect(api(A, 'POST', `/rooms/${room.id}/invite`), 200);
+    assert.notEqual(fresh.inviteToken, old.inviteToken);
+    for (const code of [old.inviteCode, old.inviteToken]) {
+      await expect(api(C, 'POST', '/rooms/join', { code, nickname: '서아' }), 404, 'invite_not_found');
+    }
+    await expect(api(C, 'POST', '/rooms/join', { code: fresh.inviteToken, nickname: '서아' }), 200);
+    await expect(api(C, 'DELETE', `/rooms/${room.id}/me`), 200);
   });
 
   await test('업로드 검사: 크기, 형식, 길이, 코덱, 해상도', async () => {
@@ -258,6 +266,9 @@ try {
     const bad = await api(null, 'GET', '/i/%3Cscript%3E');
     assert.equal(bad.status, 404);
     assert.ok(!bad.body.toString().includes('script'));
+    const long = await api(null, 'GET', `/i/${'aB3_-'.repeat(12)}abcd`);
+    assert.equal(long.status, 200);
+    assert.ok(long.body.toString().includes('/download/setlog-'));
     assert.deepEqual(await expect(api(null, 'GET', '/.well-known/assetlinks.json'), 200), []);
   });
 
@@ -301,8 +312,30 @@ try {
     assert.match(eighth.stdout + eighth.stderr, /user_limit/);
     assert.equal(insert('sub0').status, 0);
 
-    const full = { DB: { prepare: () => ({ bind: () => ({ run: async () => { throw new Error('D1_ERROR: user_limit'); } }) }) } };
-    await assert.rejects(findOrCreateUser(full, 'x'), (e) => e.status === 403 && e.code === 'user_limit' && e.detail.includes('지갑'));
+  });
+
+  await test('새 가입은 초대가 있어야 하고 7명까지', async () => {
+    // 실제 마이그레이션을 적용한 메모리 DB로 가입 규칙 검사
+    const db = new DatabaseSync(':memory:');
+    for (const file of readdirSync(join(root, 'migrations')).sort()) db.exec(readFileSync(join(root, 'migrations', file), 'utf8'));
+    const env = { DB: { prepare: (sql) => ({ bind: (...args) => ({
+      first: async () => db.prepare(sql).get(...args) ?? null,
+      run: async () => db.prepare(sql).run(...args),
+    }) }) } };
+    const signUp = (sub, invite) => findOrCreateUser(env, sub, invite);
+    const owner = await signUp('owner');
+    const token = 'T'.repeat(64);
+    db.prepare('INSERT INTO rooms (id, name, invite_code, invite_token, owner_id, created_at) VALUES (?, ?, ?, ?, ?, 0)')
+      .run('room', 'r', 'ABCD2345', token, owner.id);
+    for (const invite of [undefined, '', 'WRONG234', 't'.repeat(64), 123]) {
+      await assert.rejects(signUp('stranger', invite), { code: 'invite_required' });
+    }
+    await signUp('code', 'abcd2345');
+    await signUp('link', token);
+    for (let i = 3; i < 7; i++) await signUp(`friend${i}`, token);
+    await assert.rejects(signUp('eighth', token), (e) => e.code === 'user_limit' && e.detail.includes('지갑'));
+    assert.equal((await signUp('owner')).id, owner.id);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 7);
   });
 
   console.log(`\n${passed}개 모두 통과`);

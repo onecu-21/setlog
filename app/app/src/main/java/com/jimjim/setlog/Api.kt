@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 class ApiException(val code: String, message: String) : Exception(message)
 
 data class Room(
-    val id: String, val name: String, val inviteCode: String, val isOwner: Boolean,
+    val id: String, val name: String, val inviteCode: String, val inviteToken: String, val isOwner: Boolean,
     val nickname: String, val notify: Boolean, val memberCount: Int, val postedNow: Int,
 )
 data class Member(val publicId: String, val nickname: String, val isOwner: Boolean)
@@ -62,7 +62,7 @@ fun JSONObject.stringOrNull(key: String): String? = if (isNull(key)) null else g
 private fun <T> JSONArray.map(transform: (JSONObject) -> T): List<T> = List(length()) { transform(getJSONObject(it)) }
 
 private fun room(o: JSONObject) = Room(
-    o.getString("id"), o.getString("name"), o.getString("inviteCode"), o.getBoolean("isOwner"),
+    o.getString("id"), o.getString("name"), o.getString("inviteCode"), o.getString("inviteToken"), o.getBoolean("isOwner"),
     o.getString("nickname"), o.getBoolean("notify"), o.optInt("memberCount"), o.optInt("postedNow"),
 )
 
@@ -126,8 +126,9 @@ object Api {
         JSONObject().apply { pairs.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }
             .toString().toRequestBody("application/json".toMediaType())
 
-    suspend fun login(idToken: String) {
-        val result = call("POST", "/auth/google", json("idToken" to idToken))
+    /** invite는 처음 가입할 때만 필요 */
+    suspend fun login(idToken: String, invite: String?) {
+        val result = call("POST", "/auth/google", json("idToken" to idToken, "invite" to invite))
         token = result.getString("token")
     }
 
@@ -156,8 +157,9 @@ object Api {
         notify?.let { body.put("notify", it) }
         return room(call("PATCH", "/rooms/$roomId/me", body.toString().toRequestBody("application/json".toMediaType())))
     }
-    suspend fun reissueInvite(roomId: String): String =
-        call("POST", "/rooms/$roomId/invite", json()).getString("inviteCode")
+    /** 새 코드와 링크 값 */
+    suspend fun reissueInvite(roomId: String): Pair<String, String> = call("POST", "/rooms/$roomId/invite", json())
+        .let { it.getString("inviteCode") to it.getString("inviteToken") }
     suspend fun leave(roomId: String) {
         call("DELETE", "/rooms/$roomId/me")
     }

@@ -1,3 +1,4 @@
+import { CODE_PATTERN, TOKEN_PATTERN } from './invite.js';
 import { fail, json } from './util.js';
 
 /** 설치 파일 내려받기. releases/ 아래만 공개하고 게시물은 열지 않는다 */
@@ -23,18 +24,22 @@ export function assetLinks({ env }) {
   }] : []);
 }
 
-/** 앱이 없는 친구에게 보이는 초대 안내. 주소에서 온 값은 형식이 맞을 때만 출력 */
-export function invitePage({ params: [raw] }) {
-  const code = /^[A-Za-z0-9]{8}$/.test(raw) ? raw.toUpperCase() : null;
+/** 앱이 없는 친구에게 보이는 초대 안내. 주소에서 온 값은 형식이 맞을 때만 사용 */
+export function invitePage({ env, params: [raw] }) {
+  const code = CODE_PATTERN.test(raw) ? raw.toUpperCase() : null;
+  const valid = code !== null || TOKEN_PATTERN.test(raw);
+  const guide = code
+    ? `<p>앱에서 아래 초대 코드를 입력해 주세요.</p><p style="font:32px monospace;letter-spacing:4px">${code}</p>`
+    : '<p>앱을 설치한 뒤 <b>받은 초대 링크를 다시 눌러</b> 주세요.<br>앱이 열리지 않으면 링크를 복사해 앱의 초대 입력칸에 붙여 넣어도 돼요.</p>';
+  const body = valid
+    ? `<h1>친구가 방에 초대했어요</h1>${guide}<p><a href="/download/${env.LATEST_APK}">안드로이드 앱 내려받기</a></p>`
+    : '<h1>초대 링크가 올바르지 않아요</h1>';
   return new Response(`<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>방 초대</title>
 <body style="font:16px/1.6 system-ui;text-align:center;padding:48px 20px">
-<h1>친구가 방에 초대했어요</h1>
-${code
-    ? `<p>앱에서 아래 초대 코드를 입력해 주세요.</p><p style="font:32px monospace;letter-spacing:4px">${code}</p><p>앱이 없다면 초대한 친구에게 설치 파일을 받아 주세요.</p>`
-    : '<p>초대 링크가 올바르지 않아요.</p>'}
+${body}
 </body></html>`, {
-    status: code ? 200 : 404,
-    headers: { 'content-type': 'text/html; charset=utf-8', 'referrer-policy': 'no-referrer' },
+    status: valid ? 200 : 404,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' },
   });
 }

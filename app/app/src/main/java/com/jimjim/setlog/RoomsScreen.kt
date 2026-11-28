@@ -133,8 +133,13 @@ fun RoomsScreen(
         ) { (name, nickname) -> action { onOpen(Api.createRoom(name, nickname)) } }
     } else if (dialog == Dialog.JOIN) {
         InputDialog(
-            "초대 코드로 참여", listOf("초대 코드 8자리" to "", "이 방에서 쓸 닉네임" to ""), "참여하기", busy = busy,
+            "초대 코드로 참여", listOf("초대 코드 또는 링크" to "", "이 방에서 쓸 닉네임" to ""), "참여하기", busy = busy,
             onDismiss = { dialog = Dialog.NONE },
-        ) { (code, nickname) -> action { onOpen(Api.joinRoom(code.uppercase(), nickname)) } }
+        ) { (input, nickname) ->
+            action {
+                val invite = parseInvite(input) ?: throw ApiException("invite_not_found", "초대 코드나 링크를 확인해 주세요")
+                onOpen(Api.joinRoom(invite, nickname))
+            }
+        }
     }
 }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.jimjim.setlog"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.1"
         buildConfigField("String", "SERVER_HOST", "\"setlog-api.hagiajimjim.workers.dev\"")
         // OAuth "웹" 클라이언트 ID (비밀값 아님)
         buildConfigField(

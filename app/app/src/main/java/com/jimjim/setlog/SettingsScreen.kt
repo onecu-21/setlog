@@ -39,7 +39,7 @@ fun SettingsScreen(room: Room, onRoomChanged: (Room) -> Unit, onLeft: () -> Unit
     var members by remember { mutableStateOf<List<Member>>(emptyList()) }
     var interval by remember { mutableIntStateOf(Reminder.interval(context)) }
     var ask by remember { mutableStateOf(Ask.NONE) }
-    val link = "https://${BuildConfig.SERVER_HOST}/i/${room.inviteCode}"
+    val link = "https://${BuildConfig.SERVER_HOST}/i/${room.inviteToken}"
     LaunchedEffect(room.id, room.nickname) { action { members = Api.members(room.id) } }
 
     Column(Modifier.fillMaxSize()) {
@@ -92,7 +92,10 @@ fun SettingsScreen(room: Room, onRoomChanged: (Room) -> Unit, onLeft: () -> Unit
             }
         }
         Ask.REISSUE -> ConfirmDialog("초대 코드 새로 발급", "이전 코드와 링크는 사용할 수 없게 돼요.", "발급", close) {
-            action { onRoomChanged(room.copy(inviteCode = Api.reissueInvite(room.id))) }
+            action {
+                val (code, token) = Api.reissueInvite(room.id)
+                onRoomChanged(room.copy(inviteCode = code, inviteToken = token))
+            }
         }
         Ask.LEAVE -> ConfirmDialog("방 나가기", "마지막 사람이 나가면 방과 게시물이 모두 삭제돼요.", "나가기", close) {
             action {

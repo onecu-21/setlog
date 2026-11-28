@@ -19,6 +19,8 @@
     // 웹 클라이언트 ID (Android 클라이언트 ID가 아님)
     "GOOGLE_CLIENT_ID": "108949401723-tdjpmposfl40skoffpa3bq31cc68us8j.apps.googleusercontent.com",
     "ANDROID_PACKAGE": "com.jimjim.setlog",
+    // 초대 페이지에서 내려받게 할 설치 파일
+    "LATEST_APK": "setlog-1.1.apk",
     // 서명 키의 SHA-256, 여러 개는 쉼표로 구분 (지금은 개발용 키)
     "ANDROID_CERT_SHA256": "FB:73:C9:B3:E8:16:91:55:20:15:B5:9F:87:E9:C7:BF:C0:09:40:7A:C1:75:48:AD:E8:AD:DA:09:E8:81:47:54"
   }

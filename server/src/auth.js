@@ -1,3 +1,4 @@
+import { findRoomByInvite } from './invite.js';
 import { b64url, fail, fromB64url, now, sha256, uuidv7 } from './util.js';
 
 const CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
@@ -44,22 +45,39 @@ export async function verifyIdToken(token, clientId, keys) {
 const USER_LIMIT_MESSAGE =
   '운영자의 지갑 이슈로 더 이상 자리가 없어요 💸\n이 서비스는 7명까지만 함께할 수 있어요. 운영자에게 치킨을 사 주면... 그래도 7명이에요.';
 
-/** 가입자가 아니면 새로 만든다. 7명 제한은 DB 트리거(users_limit)가 건다 */
-export async function findOrCreateUser(env, sub) {
+const INVITE_MESSAGE =
+  '초대받은 사람만 가입할 수 있어요. 친구에게 받은 초대 링크를 누르거나 초대 코드를 입력해 주세요.';
+const USER_LIMIT = 7; // DB 트리거(users_limit)의 값과 같아야 한다
+
+/**
+ * 기존 가입자는 그대로 통과. 새로 가입하려면 유효한 초대가 필요하다.
+ * 가입자가 아무도 없을 때의 첫 사람(운영자)만 초대 없이 가입한다.
+ */
+export async function findOrCreateUser(env, sub, invite) {
+  const find = () => env.DB.prepare('SELECT id, public_id FROM users WHERE google_sub = ?').bind(sub).first();
+  const existing = await find();
+  if (existing) return existing;
+
+  const { count } = await env.DB.prepare('SELECT COUNT(*) AS count FROM users').bind().first();
+  if (count >= USER_LIMIT) fail(403, 'user_limit', USER_LIMIT_MESSAGE);
+  if (count > 0 && !(await findRoomByInvite(env, invite))) fail(403, 'invite_required', INVITE_MESSAGE);
   try {
-    await env.DB.prepare('INSERT INTO users (id, google_sub, created_at) VALUES (?, ?, ?) ON CONFLICT(google_sub) DO NOTHING')
-      .bind(uuidv7(), sub, now()).run();
+    // 동시에 가입해도 첫 사람 예외는 한 명에게만, 7명 제한은 DB 트리거가 지킨다
+    await env.DB.prepare(
+      `INSERT INTO users (id, google_sub, created_at) SELECT ?, ?, ?
+       WHERE ? = 1 OR NOT EXISTS (SELECT 1 FROM users) ON CONFLICT(google_sub) DO NOTHING`,
+    ).bind(uuidv7(), sub, now(), count > 0 ? 1 : 0).run();
   } catch (error) {
     if (String(error.message).includes('user_limit')) fail(403, 'user_limit', USER_LIMIT_MESSAGE);
     throw error;
   }
-  return env.DB.prepare('SELECT id, public_id FROM users WHERE google_sub = ?').bind(sub).first();
+  return (await find()) ?? fail(403, 'invite_required', INVITE_MESSAGE);
 }
 
-export async function login(env, idToken) {
+export async function login(env, idToken, invite) {
   if (!env.GOOGLE_CLIENT_ID) fail(503, 'login_not_configured');
   const { sub } = await verifyIdToken(idToken, env.GOOGLE_CLIENT_ID, await googleKeys());
-  const user = await findOrCreateUser(env, sub);
+  const user = await findOrCreateUser(env, sub, invite);
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
   await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
     .bind(await sha256(token), user.id, now() + SESSION_SECONDS).run();

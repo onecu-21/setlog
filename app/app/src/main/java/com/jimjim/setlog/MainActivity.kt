@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.safeDrawingPadding()) {
                         App(
                             inviteCode = inviteCode,
+                            onInvite = { inviteCode = it },
                             onInviteHandled = { inviteCode = null },
                             captureRequested = captureRequested,
                             onCaptureHandled = { captureRequested = false },
@@ -54,7 +55,7 @@ class MainActivity : ComponentActivity() {
     private fun read(intent: Intent) {
         val data = intent.data
         if (intent.action == Intent.ACTION_VIEW && data?.host == BuildConfig.SERVER_HOST) {
-            inviteCode = data.lastPathSegment?.uppercase()?.takeIf { it.matches(Regex("[A-Z0-9]{8}")) }
+            inviteCode = parseInvite(data.toString())
         }
         if (intent.action == Reminder.ACTION_CAPTURE) captureRequested = true
     }
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun App(
     inviteCode: String?,
+    onInvite: (String) -> Unit,
     onInviteHandled: () -> Unit,
     captureRequested: Boolean,
     onCaptureHandled: () -> Unit,
@@ -81,7 +83,11 @@ private fun App(
     }
 
     if (!signedIn) {
-        LoginScreen(onSignedIn = { signedIn = true })
+        LoginScreen(inviteCode, onSignedIn = { typed ->
+            // 가입할 때 입력한 초대는 바로 방 참여로 이어진다
+            typed?.let(onInvite)
+            signedIn = true
+        })
         return
     }
     if (publicId == null) {

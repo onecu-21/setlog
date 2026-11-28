@@ -15,7 +15,10 @@ const routes = [
   route('GET', '/\\.well-known/assetlinks\\.json', assetLinks, true),
   route('GET', '/i/([^/]+)', invitePage, true),
   route('GET', '/download/(setlog-[0-9]+\\.[0-9]+\\.apk)', downloadApk, true),
-  route('POST', '/auth/google', async ({ env, request }) => json(await login(env, (await readJson(request)).idToken)), true),
+  route('POST', '/auth/google', async ({ env, request }) => {
+    const { idToken, invite } = await readJson(request);
+    return json(await login(env, idToken, invite));
+  }, true),
   route('POST', '/auth/logout', users.logout),
   route('GET', '/me', users.me),
   route('GET', '/me/public-id/check', users.checkPublicId),
@@ -24,7 +27,7 @@ const routes = [
   route('GET', '/rooms', rooms.listRooms),
   route('POST', '/rooms', rooms.createRoom),
   route('POST', '/rooms/join', rooms.joinRoom),
-  route('GET', '/invites/([A-Za-z0-9]{8})', rooms.previewInvite),
+  route('GET', '/invites/([A-Za-z0-9_-]{8,64})', rooms.previewInvite),
   route('GET', `/rooms/${ID}/members`, rooms.listMembers),
   route('PATCH', `/rooms/${ID}/me`, rooms.updateMembership),
   route('DELETE', `/rooms/${ID}/me`, rooms.leaveRoom),

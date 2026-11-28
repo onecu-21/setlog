@@ -85,6 +85,18 @@ fun SetlogTheme(content: @Composable () -> Unit) {
     )
 }
 
+/** 붙여 넣은 링크나 코드에서 초대 값을 꺼낸다. 형식이 아니면 null */
+fun parseInvite(input: String?): String? {
+    val text = input?.trim().orEmpty()
+    // 공유 문구를 통째로 붙여 넣어도 링크 부분을 찾는다
+    val value = Regex("/i/([A-Za-z0-9_-]+)").find(text)?.groupValues?.get(1) ?: text
+    return when {
+        value.matches(Regex("[A-Za-z0-9_-]{64}")) -> value
+        value.matches(Regex("[A-Za-z0-9]{8}")) -> value.uppercase()
+        else -> null
+    }
+}
+
 /** 서버 작업을 실행하고, 실패하면 안내를 띄운다. busy 동안에는 같은 버튼을 막는다 */
 class Action(private val launch: (suspend () -> Unit) -> Unit) {
     operator fun invoke(block: suspend () -> Unit) = launch(block)
