@@ -9,8 +9,8 @@ SETLOG(셋로그)의 사용 방식에서 영감을 받은 개인 프로젝트이
 
 ## 기능
 
-- Google 로그인, 표시 ID, 방별 닉네임 (서비스 전체 가입자 7명 제한)
-- 초대 코드와 초대 링크
+- 기기 하드웨어 키(Android Keystore)로 가입과 로그인, 표시 ID, 방별 닉네임 (서비스 전체 가입자 7명 제한)
+- 초대 코드(8자리)와 초대 링크(무작위 64자). 새로 가입하려면 초대가 필요 (첫 가입자인 운영자는 예외)
 - 시간 칸마다 영상(H.264, 10초, FHD 이하) 또는 사진(PNG) 하나, 파일당 10MB 이하
 - 하루는 오전 4시부터 다음 날 3시 59분까지 (한국 시간)
 - 친구별 분할 화면, 댓글, 이모지 반응
@@ -31,23 +31,39 @@ SETLOG(셋로그)의 사용 방식에서 영감을 받은 개인 프로젝트이
 
 저장소의 설정값은 원 운영자의 서버를 가리킵니다. 자신의 값으로 바꿔 주세요.
 
-1. Google Cloud에서 OAuth **웹** 클라이언트와 **Android** 클라이언트(패키지 이름, 서명 SHA-1)를 만듭니다.
-2. `server/`에서 리소스를 만듭니다.
+1. `server/`에서 리소스를 만듭니다.
    ```sh
    npx wrangler d1 create setlog-db
    npx wrangler r2 bucket create setlog-videos
    ```
-3. `server/wrangler.jsonc`의 `database_id`, `GOOGLE_CLIENT_ID`, `ANDROID_PACKAGE`, `ANDROID_CERT_SHA256`을 바꿉니다.
-4. 배포합니다.
+2. `server/wrangler.jsonc`의 `routes`와 `DOWNLOAD_HOST`(도메인이 없으면 삭제), `database_id`, `ANDROID_PACKAGE`, `ANDROID_CERT_SHA256`을 바꿉니다.
+3. 배포합니다.
    ```sh
    npm run db:remote
    npm run deploy
    ```
-5. `app/app/build.gradle.kts`의 `SERVER_HOST`, `GOOGLE_WEB_CLIENT_ID`와 `AndroidManifest.xml`의 초대 링크 `android:host`를 바꿉니다.
+4. `app/app/build.gradle.kts`의 `SERVER_HOST`와 `AndroidManifest.xml`의 초대 링크 `android:host`를 바꿉니다.
 
 설치 파일을 서버에서 배포하려면 R2의 `releases/setlog-1.0.apk`처럼 올리면 `/download/setlog-1.0.apk`에서 받을 수 있습니다.
 
 가입 인원은 `server/migrations/0002_user_limit.sql`에서 정합니다. 이미 적용한 DB는 새 마이그레이션으로 바꿔야 합니다.
+
+## 설치 파일 배포
+
+원 운영자의 최신 설치 파일: <https://download.onecu.dev>
+
+`/download/setlog.apk`는 항상 `wrangler.jsonc`의 `LATEST_APK`를 내려줍니다. 새 버전은 R2의 `releases/`에 올리고 이 값을 바꿔 배포하세요.
+
+## 계정과 복구
+
+계정은 휴대폰의 보안 하드웨어(StrongBox 또는 TEE)에서 만든 P-256 키에 묶입니다. 비밀번호나 외부 로그인은 없습니다.
+서버는 키 증명(attestation)을 검증하지 않으므로, 하드웨어 보관 여부는 앱이 확인합니다.
+
+앱을 지우거나 휴대폰을 바꾸면 키가 사라집니다. 운영자가 일회용 복구 코드를 만들어 주세요.
+
+```sh
+cd server && npm run recover -- <표시ID>
+```
 
 ## 개발
 

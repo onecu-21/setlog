@@ -9,8 +9,8 @@ Get the installer from [Releases](https://github.com/onecu-21/setlog/releases). 
 
 ## Features
 
-- Google sign-in, display ID, per-room nicknames (7 users across the whole service)
-- Invite codes and invite links
+- Sign-up and sign-in with a device hardware key (Android Keystore), display ID, per-room nicknames (7 users across the whole service)
+- Invite codes (8 characters) and invite links (64 random characters). An invite is required to sign up (except for the first user, the operator)
 - One video (H.264, 10 s, up to FHD) or photo (PNG) per hourly slot, up to 10 MB per file
 - A day runs from 4:00 AM to 3:59 AM the next day (Korea time)
 - Split view per friend, comments, emoji reactions
@@ -31,23 +31,39 @@ Not there yet: message push notifications (server code only), a screen for chang
 
 The configuration in this repository points to the original operator's server. Replace it with your own values.
 
-1. In Google Cloud, create an OAuth **web** client and an **Android** client (package name, signing SHA-1).
-2. Create the resources in `server/`.
+1. Create the resources in `server/`.
    ```sh
    npx wrangler d1 create setlog-db
    npx wrangler r2 bucket create setlog-videos
    ```
-3. Change `database_id`, `GOOGLE_CLIENT_ID`, `ANDROID_PACKAGE` and `ANDROID_CERT_SHA256` in `server/wrangler.jsonc`.
-4. Deploy.
+2. In `server/wrangler.jsonc`, change `routes` and `DOWNLOAD_HOST` (delete them if you have no domain), `database_id`, `ANDROID_PACKAGE` and `ANDROID_CERT_SHA256`.
+3. Deploy.
    ```sh
    npm run db:remote
    npm run deploy
    ```
-5. Change `SERVER_HOST` and `GOOGLE_WEB_CLIENT_ID` in `app/app/build.gradle.kts`, and the invite link's `android:host` in `AndroidManifest.xml`.
+4. Change `SERVER_HOST` in `app/app/build.gradle.kts` and the invite link's `android:host` in `AndroidManifest.xml`.
 
 To distribute the installer from your server, upload it to R2 as `releases/setlog-1.0.apk`; it is then served at `/download/setlog-1.0.apk`.
 
 The user limit is set in `server/migrations/0002_user_limit.sql`. For a database where it has already been applied, change it with a new migration.
+
+## Installer distribution
+
+The original operator's latest installer: <https://download.onecu.dev>
+
+`/download/setlog.apk` always serves the `LATEST_APK` set in `wrangler.jsonc`. To publish a new version, upload it to `releases/` in R2, change this value and deploy.
+
+## Accounts and recovery
+
+An account is bound to a P-256 key created in the phone's secure hardware (StrongBox or TEE). There is no password or external sign-in.
+The server does not verify key attestation, so the app checks that the key is kept in hardware.
+
+Deleting the app or changing phones loses the key. The operator then creates a one-time recovery code.
+
+```sh
+cd server && npm run recover -- <display ID>
+```
 
 ## Development
 
