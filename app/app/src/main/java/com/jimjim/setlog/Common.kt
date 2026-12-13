@@ -85,6 +85,9 @@ fun SetlogTheme(content: @Composable () -> Unit) {
     )
 }
 
+/** 운영자가 발급하는 24자 계정 복구 코드 */
+fun isRecoveryCode(value: String) = value.matches(Regex("[A-HJ-NP-Z2-9]{24}"))
+
 /** 붙여 넣은 링크나 코드에서 초대 값을 꺼낸다. 형식이 아니면 null */
 fun parseInvite(input: String?): String? {
     val text = input?.trim().orEmpty()
@@ -93,6 +96,7 @@ fun parseInvite(input: String?): String? {
     return when {
         value.matches(Regex("[A-Za-z0-9_-]{64}")) -> value
         value.matches(Regex("[A-Za-z0-9]{8}")) -> value.uppercase()
+        isRecoveryCode(value.uppercase()) -> value.uppercase()
         else -> null
     }
 }

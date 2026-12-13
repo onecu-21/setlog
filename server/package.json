@@ -7,10 +7,11 @@
     "test": "node test/run.mjs",
     "db:local": "wrangler d1 migrations apply setlog-db --local",
     "db:remote": "wrangler d1 migrations apply setlog-db --remote",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "recover": "node scripts/recover.mjs"
   },
   "license": "Apache-2.0",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "devDependencies": {
     "wrangler": "4.149.0"
   }

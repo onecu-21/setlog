@@ -38,7 +38,11 @@ data class Message(val id: String, val publicId: String, val nickname: String?, 
 
 private val errorMessages = mapOf(
     "login_required" to "다시 로그인해 주세요",
-    "invalid_id_token" to "Google 로그인을 확인하지 못했어요",
+    "challenge_expired" to "시간이 지났어요. 다시 시도해 주세요",
+    "invalid_signature" to "기기 키를 확인하지 못했어요",
+    "invalid_recovery_code" to "복구 코드가 맞지 않거나 만료됐어요",
+    "device_in_use" to "이 기기는 이미 다른 계정에 등록돼 있어요",
+    "device_already_bound" to "이 계정은 다른 기기에 등록돼 있어요",
     "invalid_public_id" to "영문 소문자, 숫자, _ 로 4~20자를 입력해 주세요",
     "public_id_taken" to "이미 사용 중인 ID예요",
     "public_id_changed_recently" to "ID는 30일에 한 번만 바꿀 수 있어요",
@@ -126,15 +130,23 @@ object Api {
         JSONObject().apply { pairs.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }
             .toString().toRequestBody("application/json".toMediaType())
 
-    /** invite는 처음 가입할 때만 필요 */
-    suspend fun login(idToken: String, invite: String?) {
-        val result = call("POST", "/auth/google", json("idToken" to idToken, "invite" to invite))
-        token = result.getString("token")
+    private suspend fun signed(purpose: String, invite: String? = null): RequestBody {
+        val challenge = call("POST", "/auth/challenge", json()).getString("challenge")
+        val (publicKey, signature) = withContext(Dispatchers.Default) { DeviceKey.sign("setlog-$purpose\n$challenge") }
+        return json("publicKey" to publicKey, "challenge" to challenge, "signature" to signature, "invite" to invite)
     }
 
-    suspend fun logout() {
-        runCatching { call("POST", "/auth/logout", json()) }
+    /** 기기 키로 가입하거나 로그인. invite는 처음 가입이나 계정 복구에만 필요 */
+    suspend fun login(invite: String?) {
         token = null
+        token = call("POST", "/auth/device", signed("login", invite)).getString("token")
+    }
+
+    /** 표시 ID. 예전 방식으로 가입한 계정이면 이 기기의 키를 등록한다 */
+    suspend fun me(): String? {
+        val me = call("GET", "/me")
+        if (!me.getBoolean("deviceBound")) call("POST", "/me/device-key", signed("bind"))
+        return me.stringOrNull("publicId")
     }
 
     suspend fun publicId(): String? = call("GET", "/me").stringOrNull("publicId")

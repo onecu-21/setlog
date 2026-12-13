@@ -1,13 +1,14 @@
 // 로컬 D1, R2, Durable Object로 서버 전체를 검사한다. Cloudflare 계정은 건드리지 않는다.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { generateKeyPairSync, sign as ecSign } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { findOrCreateUser, verifyIdToken } from '../src/auth.js';
-import { b64url, daysLeft, logSlot, oldestKeptDay, sha256, uuidv7 } from '../src/util.js';
+import { findOrCreateUser } from '../src/auth.js';
+import { daysLeft, logSlot, oldestKeptDay, sha256, uuidv7 } from '../src/util.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const state = join(root, '.wrangler', 'test');
@@ -36,29 +37,6 @@ await test('하루는 오전 4시(KST)에 바뀐다', () => {
 await test('UUIDv7 형식과 시간 순서', () => {
   assert.match(uuidv7(), /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.ok(uuidv7(1000) < uuidv7(2000));
-});
-
-await test('Google ID 토큰 검증', async () => {
-  const algorithm = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
-  const pair = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify']);
-  const keys = [{ ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'k1' }];
-  const enc = (o) => b64url(new TextEncoder().encode(JSON.stringify(o)));
-  const good = { iss: 'https://accounts.google.com', aud: 'client', sub: '123', exp: Math.floor(Date.now() / 1000) + 600 };
-  const sign = async (claims, header = { alg: 'RS256', kid: 'k1' }) => {
-    const body = `${enc(header)}.${enc(claims)}`;
-    return `${body}.${b64url(await crypto.subtle.sign(algorithm.name, pair.privateKey, new TextEncoder().encode(body)))}`;
-  };
-  assert.equal((await verifyIdToken(await sign(good), 'client', keys)).sub, '123');
-  const tampered = (await sign(good)).split('.');
-  tampered[1] = enc({ ...good, sub: '999' });
-  for (const bad of [
-    await sign({ ...good, aud: 'other' }),
-    await sign({ ...good, iss: 'https://evil.example' }),
-    await sign({ ...good, exp: 1 }),
-    await sign(good, { alg: 'none', kid: 'k1' }),
-    tampered.join('.'),
-    'abc',
-  ]) await assert.rejects(verifyIdToken(bad, 'client', keys), { code: 'invalid_id_token' });
 });
 
 // ---- 테스트용 파일 ----
@@ -96,7 +74,7 @@ const people = ['a', 'b', 'c'].map((n) => ({ id: uuidv7(), token: `test-token-${
 const oldRoom = uuidv7();
 const seed = [];
 for (const [i, p] of people.entries()) {
-  seed.push(`INSERT INTO users (id, google_sub, created_at) VALUES ('${p.id}', 'sub${i}', 0);`);
+  seed.push(`INSERT INTO users (id, auth_id, created_at) VALUES ('${p.id}', 'sub${i}', 0);`);
   seed.push(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${await sha256(p.token)}', '${p.id}', 9999999999);`);
 }
 // 정리 작업이 지워야 할 오래된 데이터
@@ -106,9 +84,9 @@ seed.push(`INSERT INTO messages VALUES ('${uuidv7()}', '${oldRoom}', '${people[2
 writeFileSync(join(state, 'seed.sql'), seed.join('\n'));
 run(['d1', 'execute', 'setlog-db', '--local', '--file', join(state, 'seed.sql')]);
 
-const server = spawn(process.execPath, [wrangler, 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', state, '--test-scheduled',
-  // 배포 설정값과 상관없이 "설정 전" 상태를 검사
-  '--var', 'GOOGLE_CLIENT_ID:', '--var', 'ANDROID_CERT_SHA256:'], { cwd: root });
+const server = spawn(process.execPath, [wrangler, 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', state, '--test-scheduled', '--local-upstream', `127.0.0.1:${PORT}`,
+  // 배포 설정값과 상관없이 "서명 지문 설정 전" 상태를 검사
+  '--var', 'ANDROID_CERT_SHA256:'], { cwd: root });
 let log = '';
 server.stdout.on('data', (d) => (log += d));
 server.stderr.on('data', (d) => (log += d));
@@ -143,9 +121,9 @@ try {
   const video = { 'content-type': 'video/mp4' };
   const image = { 'content-type': 'image/png' };
 
-  await test('로그인 필요, 설정 전 로그인 거부', async () => {
+  await test('로그인 필요', async () => {
     await expect(api(null, 'GET', '/rooms'), 401, 'login_required');
-    await expect(api(null, 'POST', '/auth/google', { idToken: 'x' }), 503, 'login_not_configured');
+    await expect(api(null, 'POST', '/auth/google', { idToken: 'x' }), 404, 'not_found');
   });
 
   await test('표시 ID 규칙, 중복, 30일 제한', async () => {
@@ -268,7 +246,7 @@ try {
     assert.ok(!bad.body.toString().includes('script'));
     const long = await api(null, 'GET', `/i/${'aB3_-'.repeat(12)}abcd`);
     assert.equal(long.status, 200);
-    assert.ok(long.body.toString().includes('/download/setlog-'));
+    assert.ok(long.body.toString().includes('/download/setlog.apk'));
     assert.deepEqual(await expect(api(null, 'GET', '/.well-known/assetlinks.json'), 200), []);
   });
 
@@ -280,6 +258,11 @@ try {
     assert.equal(file.body.toString(), 'apk');
     assert.match(file.headers.get('content-disposition'), /attachment/);
     await expect(api(null, 'GET', '/download/setlog-0.0.apk'), 404);
+    const latest = /"LATEST_APK": "([^"]+)"/.exec(readFileSync(join(root, 'wrangler.jsonc'), 'utf8'))[1];
+    run(['r2', 'object', 'put', `setlog-videos/releases/${latest}`, '--file', join(state, 'fake.apk'), '--local']);
+    const newest = await api(null, 'GET', '/download/setlog.apk');
+    assert.equal(newest.status, 200);
+    assert.ok(newest.headers.get('content-disposition').includes(latest));
     await expect(api(null, 'GET', '/download/..%2Frooms'), 404);
   });
 
@@ -302,11 +285,63 @@ try {
     await expect(api(A, 'GET', '/me'), 401);
   });
 
+  // Android Keystore처럼 P-256 키로 DER 서명을 만드는 가짜 기기
+  const phone = () => {
+    const keys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const publicKey = keys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+    return async (purpose = 'login') => {
+      const { challenge } = await expect(api(null, 'POST', '/auth/challenge', {}), 200);
+      const signature = ecSign('sha256', Buffer.from(`setlog-${purpose}\n${challenge}`), keys.privateKey).toString('base64url');
+      return { publicKey, challenge, signature };
+    };
+  };
+  const login = (body, invite) => api(null, 'POST', '/auth/device', { ...body, invite });
+  const bearer = (token) => ({ authorization: `Bearer ${token}` });
+
+  await test('기기 키: 초대로 가입, 재로그인, 위조와 재사용 거부', async () => {
+    const owned = await expect(api(B, 'POST', '/rooms', { name: '새 방', nickname: '도윤' }), 201);
+    const mine = phone();
+    await expect(login(await mine()), 403, 'invite_required');
+    const request = await mine();
+    const first = await expect(login(request, owned.inviteToken), 200);
+    await expect(api(null, 'GET', '/me', null, bearer(first.token)), 200);
+    await expect(login(request, owned.inviteToken), 401, 'challenge_expired');
+    // 초대 없이 다시 로그인해도 같은 계정
+    await expect(api(null, 'PUT', '/me/public-id', { publicId: 'newphone' }, bearer(first.token)), 200);
+    assert.equal((await expect(login(await mine()), 200)).user.publicId, 'newphone');
+    const other = phone();
+    await expect(login({ ...(await mine()), publicKey: (await other()).publicKey }), 401, 'invalid_signature');
+    await expect(login(await mine('bind')), 401, 'invalid_signature');
+    await expect(login({ ...(await mine()), signature: 'AAAA' }), 401, 'invalid_signature');
+    await expect(login({ ...(await mine()), challenge: 'made-up' }), 401, 'challenge_expired');
+    // 이미 키가 있는 계정은 바꿀 수 없다
+    await expect(api(null, 'POST', '/me/device-key', await other('bind'), bearer(first.token)), 409, 'device_already_bound');
+  });
+
+  await test('예전 가입자의 키 등록과 복구 코드', async () => {
+    const old = phone();
+    assert.equal((await expect(api(B, 'GET', '/me'), 200)).deviceBound, false);
+    await expect(api(B, 'POST', '/me/device-key', await old('bind')), 200);
+    assert.equal((await expect(api(B, 'GET', '/me'), 200)).deviceBound, true);
+    assert.equal((await expect(login(await old()), 200)).user.publicId, 'doyun');
+
+    const script = spawnSync(process.execPath, [join(root, 'scripts', 'recover.mjs'), 'doyun', '--local', state],
+      { cwd: root, encoding: 'utf8' });
+    assert.equal(script.status, 0, script.stderr);
+    const code = /[A-Z2-9]{24}/.exec(script.stdout)[0];
+    const replacement = phone();
+    const recovered = await expect(login(await replacement(), code.toLowerCase()), 200);
+    assert.equal(recovered.user.publicId, 'doyun');
+    await expect(api(B, 'GET', '/me'), 401); // 이전 기기의 로그인은 끊긴다
+    await expect(login(await old()), 403, 'invite_required');
+    await expect(login(await phone()(), code), 403, 'invalid_recovery_code');
+  });
+
   await test('가입자 7명 제한, 기존 가입자는 통과', async () => {
     const insert = (sub) => spawnSync(process.execPath, [wrangler, 'd1', 'execute', 'setlog-db', '--local', '--persist-to', state, '--command',
-      `INSERT INTO users (id, google_sub, created_at) VALUES ('${uuidv7()}', '${sub}', 0) ON CONFLICT(google_sub) DO NOTHING`],
+      `INSERT INTO users (id, auth_id, created_at) VALUES ('${uuidv7()}', '${sub}', 0) ON CONFLICT(auth_id) DO NOTHING`],
     { cwd: root, encoding: 'utf8', env: { ...process.env, CI: 'true' } });
-    for (let i = 3; i < 7; i++) assert.equal(insert(`sub${i}`).status, 0);
+    for (let i = 4; i < 7; i++) assert.equal(insert(`sub${i}`).status, 0);
     const eighth = insert('sub7');
     assert.notEqual(eighth.status, 0);
     assert.match(eighth.stdout + eighth.stderr, /user_limit/);
@@ -322,7 +357,7 @@ try {
       first: async () => db.prepare(sql).get(...args) ?? null,
       run: async () => db.prepare(sql).run(...args),
     }) }) } };
-    const signUp = (sub, invite) => findOrCreateUser(env, sub, invite);
+    const signUp = (name, invite) => findOrCreateUser(env, { authId: name, publicKey: `key-${name}` }, invite);
     const owner = await signUp('owner');
     const token = 'T'.repeat(64);
     db.prepare('INSERT INTO rooms (id, name, invite_code, invite_token, owner_id, created_at) VALUES (?, ?, ?, ?, ?, 0)')

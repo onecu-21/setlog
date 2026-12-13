@@ -1,6 +1,5 @@
 package com.jimjim.setlog
 
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +10,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,36 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialException
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-
-/** 취소하면 null */
-private suspend fun googleIdToken(activity: Context): String? {
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build())
-        .build()
-    val credential = try {
-        CredentialManager.create(activity).getCredential(activity, request).credential
-    } catch (e: GetCredentialCancellationException) {
-        return null
-    } catch (e: GetCredentialException) {
-        throw ApiException("google_failed", "Google 로그인을 시작하지 못했어요 (${e.type.substringAfterLast('.')})")
-    }
-    if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-        throw ApiException("google_failed", "Google 계정 정보를 받지 못했어요")
-    }
-    return GoogleIdTokenCredential.createFrom(credential.data).idToken
-}
+import kotlinx.coroutines.CancellationException
 
 @Composable
 private fun CenterColumn(content: @Composable () -> Unit) {
@@ -63,47 +36,53 @@ private fun CenterColumn(content: @Composable () -> Unit) {
 
 @Composable
 fun LoginScreen(linkInvite: String?, onSignedIn: (String?) -> Unit) {
-    val activity = LocalContext.current
     val (action, busy) = rememberAction()
     var notice by remember { mutableStateOf<String?>(null) }
     var askInvite by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
+
+    fun start(manual: Boolean) {
+        notice = null
+        action {
+            val entered = parseInvite(typed)
+            try {
+                Api.login(entered ?: linkInvite)
+                // 복구 코드는 방 초대가 아니다
+                onSignedIn(entered?.takeUnless(::isRecoveryCode))
+            } catch (e: ApiException) {
+                if (e.code == "invite_required" || e.code == "invalid_recovery_code") askInvite = true
+                // 인원 제한 안내처럼 긴 문구는 화면에 남긴다. 처음 자동 확인에서는 초대 안내를 생략
+                if (manual || e.code != "invite_required") notice = e.message
+            }
+        }
+    }
+    // 이미 가입한 기기는 바로 들어간다
+    LaunchedEffect(Unit) { start(manual = false) }
+
     CenterColumn {
         Text("15:00", fontFamily = PlexMono, fontSize = 60.sp, color = MaterialTheme.colorScheme.primary)
         Text("지금 뭐 해?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("친구들과 하루를 한 시간씩 남겨요", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (linkInvite != null && !askInvite) {
-            Text("초대 링크를 확인했어요", color = MaterialTheme.colorScheme.primary)
-        } else if (askInvite) {
-            // 링크의 초대가 만료됐으면 새 값을 입력할 수 있다
+        if (linkInvite != null) Text("초대 링크를 확인했어요", color = MaterialTheme.colorScheme.primary)
+        if (askInvite) {
             OutlinedTextField(
                 value = typed,
                 onValueChange = { typed = it },
-                label = { Text("초대 코드 또는 링크") },
+                label = { Text("초대 코드, 링크 또는 복구 코드") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Button(
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                notice = null
-                action {
-                    val token = googleIdToken(activity) ?: return@action
-                    try {
-                        val entered = parseInvite(typed)
-                        Api.login(token, entered ?: linkInvite)
-                        onSignedIn(entered)
-                    } catch (e: ApiException) {
-                        if (e.code == "invite_required") askInvite = true
-                        // 인원 제한 안내처럼 긴 문구는 화면에 남긴다
-                        notice = e.message
-                    }
-                }
-            },
-        ) { Text(if (busy) "로그인하는 중" else "Google로 계속하기") }
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { start(manual = true) }) {
+            Text(if (busy) "확인하는 중" else "이 휴대폰으로 시작하기")
+        }
         notice?.let { Text(it, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error) }
+        Text(
+            "계정은 이 휴대폰에 묶여요. 앱을 지우면 운영자에게 복구 코드를 받아야 해요.",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -114,9 +93,12 @@ fun LoadingMe(onLoaded: (String) -> Unit) {
     LaunchedEffect(attempt) {
         error = null
         try {
-            onLoaded(Api.publicId() ?: "")
-        } catch (e: ApiException) {
-            error = e.message
+            onLoaded(Api.me() ?: "")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 기기 키 오류도 앱을 종료하지 않고 안내
+            error = errorText(e)
         }
     }
     CenterColumn {
@@ -158,6 +140,5 @@ fun PublicIdScreen(onDone: (String) -> Unit) {
                 }
             },
         ) { Text("이 ID 사용하기") }
-        TextButton(onClick = { action { Api.logout(); Api.onSignedOut() } }) { Text("로그아웃") }
     }
 }

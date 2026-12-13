@@ -17,7 +17,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,16 +100,6 @@ fun RoomsScreen(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { dialog = Dialog.JOIN }, modifier = Modifier.fillMaxWidth()) { Text("초대 코드로 참여하기") }
             Button(onClick = { dialog = Dialog.CREATE }, modifier = Modifier.fillMaxWidth()) { Text("새 방 만들기") }
-            TextButton(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    action {
-                        Api.logout()
-                        Reminder.schedule(context)
-                        Api.onSignedOut()
-                    }
-                },
-            ) { Text("로그아웃") }
         }
     }
 
@@ -137,7 +126,7 @@ fun RoomsScreen(
             onDismiss = { dialog = Dialog.NONE },
         ) { (input, nickname) ->
             action {
-                val invite = parseInvite(input) ?: throw ApiException("invite_not_found", "초대 코드나 링크를 확인해 주세요")
+                val invite = parseInvite(input)?.takeUnless(::isRecoveryCode) ?: throw ApiException("invite_not_found", "초대 코드나 링크를 확인해 주세요")
                 onOpen(Api.joinRoom(invite, nickname))
             }
         }

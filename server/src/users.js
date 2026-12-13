@@ -13,6 +13,7 @@ function publicId(value) {
 export function me({ user }) {
   return json({
     publicId: user.public_id,
+    deviceBound: Boolean(user.device_bound),
     publicIdChangeableAt: user.public_id_at ? user.public_id_at + CHANGE_SECONDS : 0,
   });
 }

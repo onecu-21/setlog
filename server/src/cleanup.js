@@ -22,5 +22,7 @@ export async function cleanup(env) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM messages WHERE created_at <= ?').bind(now() - CHAT_KEEP_SECONDS),
     env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now()),
+    env.DB.prepare('DELETE FROM challenges WHERE expires_at <= ?').bind(now()),
+    env.DB.prepare('DELETE FROM recovery_codes WHERE expires_at <= ?').bind(now()),
   ]);
 }

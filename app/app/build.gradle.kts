@@ -13,16 +13,11 @@ android {
         applicationId = "com.jimjim.setlog"
         minSdk = 29
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.1"
+        versionCode = 4
+        versionName = "1.2"
         buildConfigField("String", "SERVER_HOST", "\"setlog-api.hagiajimjim.workers.dev\"")
-        // OAuth "웹" 클라이언트 ID (비밀값 아님)
-        buildConfigField(
-            "String", "GOOGLE_WEB_CLIENT_ID",
-            "\"108949401723-tdjpmposfl40skoffpa3bq31cc68us8j.apps.googleusercontent.com\"",
-        )
     }
-    // OAuth와 초대 링크에 등록한 서명 키를 그대로 사용 (디버그 모드는 꺼짐)
+    // 초대 링크에 등록한 서명 키를 그대로 사용 (디버그 모드는 꺼짐)
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
@@ -59,10 +54,6 @@ dependencies {
     implementation("androidx.media3:media3-effect:$media3")
     implementation("androidx.media3:media3-muxer:$media3")
     implementation("androidx.media3:media3-container:$media3")
-
-    implementation("androidx.credentials:credentials:1.6.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
 
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

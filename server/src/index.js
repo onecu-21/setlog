@@ -1,10 +1,10 @@
-import { authenticate, login } from './auth.js';
+import { authenticate, bindDevice, challenge, deviceLogin } from './auth.js';
 import { cleanup } from './cleanup.js';
-import { assetLinks, downloadApk, invitePage } from './pages.js';
+import { assetLinks, downloadApk, downloadLatest, invitePage } from './pages.js';
 import * as posts from './posts.js';
 import * as rooms from './rooms.js';
 import * as users from './users.js';
-import { fail, HttpError, json, readJson } from './util.js';
+import { fail, HttpError, json } from './util.js';
 
 export { ChatRoom } from './chat.js';
 
@@ -14,11 +14,11 @@ const route = (method, pattern, handler, open = false) => ({ method, regex: new 
 const routes = [
   route('GET', '/\\.well-known/assetlinks\\.json', assetLinks, true),
   route('GET', '/i/([^/]+)', invitePage, true),
+  route('GET', '/download/setlog\\.apk', downloadLatest, true),
   route('GET', '/download/(setlog-[0-9]+\\.[0-9]+\\.apk)', downloadApk, true),
-  route('POST', '/auth/google', async ({ env, request }) => {
-    const { idToken, invite } = await readJson(request);
-    return json(await login(env, idToken, invite));
-  }, true),
+  route('POST', '/auth/challenge', challenge, true),
+  route('POST', '/auth/device', deviceLogin, true),
+  route('POST', '/me/device-key', bindDevice),
   route('POST', '/auth/logout', users.logout),
   route('GET', '/me', users.me),
   route('GET', '/me/public-id/check', users.checkPublicId),
@@ -50,6 +50,11 @@ export default {
   async fetch(request, env, ctx) {
     try {
       const url = new URL(request.url);
+      // 다운로드 전용 주소에서는 최신 설치 파일만 준다 (API는 열지 않음)
+      if (url.hostname === env.DOWNLOAD_HOST) {
+        if (request.method !== 'GET' || !['/', '/setlog.apk'].includes(url.pathname)) fail(404, 'not_found');
+        return await downloadLatest({ env });
+      }
       for (const { method, regex, handler, open } of routes) {
         const match = method === request.method && regex.exec(url.pathname);
         if (!match) continue;
